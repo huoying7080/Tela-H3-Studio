@@ -506,6 +506,7 @@
     <button class="task-tab active" id="tab-swap" onclick="setTask('swap')">视频换人</button>
     <button class="task-tab" id="tab-video" onclick="setTask('video')">视频生成</button>
     <button class="task-tab" id="tab-image" onclick="setTask('image')">超清生图</button>
+    <button class="task-tab" id="tab-upscale" onclick="setTask('upscale')">视频超分</button>
   </nav>
 
   <div class="top-r">
@@ -1569,6 +1570,45 @@
   <div id="proStageHost"></div>
 </main>
 
+<main id="upscaleView" class="b-layout hidden">
+  <div id="upscaleControls" class="stack" style="min-width:0;">
+    <div class="card" style="padding:12px 15px;">
+      <div class="step-t">视频超分 · ReCaVSR</div>
+      <div class="sub" id="upscaleService" role="status">正在检查超分服务...</div>
+    </div>
+    <div class="card">
+      <div class="step-hd"><div class="step-t"><span class="step-n">1</span>选择源视频</div></div>
+      <div class="stack">
+        <button type="button" class="btn" onclick="document.getElementById('upscaleFile').click()">上传视频</button>
+        <input type="file" id="upscaleFile" class="hidden" accept=".mp4,.mov,.mkv,.webm,.avi" onchange="uploadUpscale(this)" />
+        <div>
+          <label class="lbl" for="upscalePicker">选择已有成片</label>
+          <select id="upscalePicker" onchange="selectUpscaleOption(this.value)"><option value="">选择视频或换人成片</option></select>
+          <button class="btn btn-sm hidden" id="upscaleMore" style="margin-top:6px;" onclick="loadUpscaleSources(false)">加载更多</button>
+        </div>
+        <div id="upscaleSourceName" class="sub" style="overflow-wrap:anywhere;">尚未选择视频</div>
+        <details id="upscaleSourcePreview" class="fold hidden">
+          <summary>源片预览</summary>
+          <video id="upscaleSourceVideo" style="display:block;width:100%;max-height:230px;margin-top:8px;border-radius:8px;background:#0F172A;" controls playsinline preload="metadata"></video>
+        </details>
+      </div>
+    </div>
+    <div class="card">
+      <div class="step-hd"><div class="step-t"><span class="step-n">2</span>设置输出</div></div>
+      <label class="lbl" for="upscaleResolution">目标分辨率</label>
+      <select id="upscaleResolution" onchange="previewUpscale()"><option value="1080p">1080P</option><option value="2k">2K（QHD）</option><option value="4k">4K（UHD）</option></select>
+      <div class="sync-note" style="margin-top:10px;flex-wrap:wrap;">
+        <span>实际输出尺寸</span><span id="upscaleDimensions" class="mono" aria-live="polite">请先选择源视频</span>
+      </div>
+    </div>
+    <div class="card" style="padding:12px 15px;">
+      <button class="btn-primary" id="upscaleStart" onclick="submitUpscale()" disabled>开始超分</button>
+      <div id="upscaleMessage" class="sub" style="margin-top:7px;overflow-wrap:anywhere;" aria-live="polite"></div>
+    </div>
+  </div>
+  <div id="upscaleStageHost" style="min-width:0;"></div>
+</main>
+
 <!-- ================= SHARED RIGHT STAGE TEMPLATE ================= -->
 <template id="tplStage">
   <div class="stage-card">
@@ -1625,12 +1665,19 @@
         </div>
         <div style="display:flex;gap:6px;">
           <button class="btn btn-sm hidden" id="stVidReuse" onclick="reuseActiveStageMeta()">复用参数</button>
+          <button class="btn btn-sm hidden" id="stVidUpscale" onclick="handoffUpscale()">送去视频超分</button>
           <a class="btn btn-sm btn-blue hidden" id="stVidDl" download>下载视频</a>
         </div>
       </div>
-      <div id="stVidEmpty" class="empty-stage">
-        <div style="font-weight:700;color:var(--ink-2);">支持文生 / 单图 / 多参 / 首尾帧与任意长视频</div>
-        <div class="sub">自带 32kHz 立体声音轨 · 专业模式支持 CZX 15步渐进曲线与 ComfyUI 配方导入</div>
+      <div id="stVidEmpty">
+        <div class="empty-stage" id="stVidGenPlaceholder">
+          <div style="font-weight:700;color:var(--ink-2);">支持文生 / 单图 / 多参 / 首尾帧与任意长视频</div>
+          <div class="sub">自带 32kHz 立体声音轨 · 专业模式支持 CZX 15步渐进曲线与 ComfyUI 配方导入</div>
+        </div>
+        <div class="empty-stage hidden" id="stVidUpscalePlaceholder">
+          <div style="font-weight:700;color:var(--ink-2);">超分成片将在此显示</div>
+          <div class="sub">在参数区选好源视频和分辨率，再点击「开始超分」。</div>
+        </div>
       </div>
       <div id="stVidMedia" class="stage-media-wrap hidden">
         <video id="vidMainOut" controls playsinline></video>
@@ -2037,7 +2084,7 @@ async function loadStatus() {
     setMode(mode, false);
     setTask(task);
     refreshOom();
-    if (appStatus.task?.running) showRunningTask(appStatus.task);
+    if (appStatus.task?.running && !taskPollTimer) startTaskWatch(appStatus.task);
     if (!appStatus.config?.models_dir && !window._askedModels) {
       window._askedModels = true;
       openModal('modelsModal');
@@ -2338,11 +2385,12 @@ function updateImgEngineBadge() {
 
 /* ================= MODE, TASK & STAGE MOUNTING ================= */
 function mountStage() {
-  const host = document.getElementById(mode === 'beginner' ? 'begStageHost' : 'proStageHost');
-  const other = document.getElementById(mode === 'beginner' ? 'proStageHost' : 'begStageHost');
-  other.innerHTML = '';
-  host.innerHTML = document.getElementById('tplStage').innerHTML;
-  ['swap', 'video', 'image'].forEach(k => document.getElementById('st-' + k).classList.toggle('hidden', k !== task));
+  const id = task === 'upscale' ? 'upscaleStageHost' : (mode === 'beginner' ? 'begStageHost' : 'proStageHost');
+  ['begStageHost', 'proStageHost', 'upscaleStageHost'].filter(k => k !== id).forEach(k => { document.getElementById(k).innerHTML = ''; });
+  document.getElementById(id).innerHTML = document.getElementById('tplStage').innerHTML;
+  ['swap', 'video', 'image'].forEach(k => document.getElementById('st-' + k).classList.toggle('hidden', k !== (task === 'upscale' ? 'video' : task)));
+  document.getElementById('stVidGenPlaceholder').classList.toggle('hidden', task === 'upscale');
+  document.getElementById('stVidUpscalePlaceholder').classList.toggle('hidden', task !== 'upscale');
   renderActiveStage();
   renderGallery();
 }
@@ -2383,10 +2431,10 @@ function setMode(m, persist = false) {
   mode = m;
   document.getElementById('btn-beg').classList.toggle('active', m === 'beginner');
   document.getElementById('btn-pro').classList.toggle('active', m === 'pro');
-  document.getElementById('beginnerView').classList.toggle('hidden', m !== 'beginner');
-  document.getElementById('proView').classList.toggle('hidden', m !== 'pro');
+  document.getElementById('beginnerView').classList.toggle('hidden', m !== 'beginner' || task === 'upscale');
+  document.getElementById('proView').classList.toggle('hidden', m !== 'pro' || task === 'upscale');
   mountStage();
-  if (m === 'pro') { renderProRail(); renderRecipePills(); drawSig(); }
+  if (m === 'pro' && task !== 'upscale') { renderProRail(); renderRecipePills(); drawSig(); }
   syncBeginnerRecipeSelect();
   updateBeginnerSyncBanner();
   schedulePreview(true);
@@ -2395,11 +2443,21 @@ function setMode(m, persist = false) {
 
 function setTask(t) {
   task = t;
+  document.getElementById('tab-upscale').classList.toggle('active', t === 'upscale');
+  document.getElementById('upscaleView').classList.toggle('hidden', t !== 'upscale');
+  document.getElementById('beginnerView').classList.toggle('hidden', mode !== 'beginner' || t === 'upscale');
+  document.getElementById('proView').classList.toggle('hidden', mode !== 'pro' || t === 'upscale');
   ['swap', 'video', 'image'].forEach(k => {
     document.getElementById('tab-' + k).classList.toggle('active', k === t);
     document.getElementById('b-' + k).classList.toggle('hidden', k !== t);
     document.getElementById('p-' + k).classList.toggle('hidden', k !== t);
   });
+  if (t === 'upscale') {
+    mountStage();
+    loadUpscaleSources(true);
+    refreshUpscaleStatus();
+    return;
+  }
   const ctas = { swap: '开始人物替换', video: '开始生成有声视频', image: '生成超清大图' };
   document.getElementById('bCta').textContent = ctas[t];
   document.getElementById('pCta').textContent = ctas[t];
@@ -3912,6 +3970,7 @@ function renderConflictsAndVram(plan) {
 }
 
 async function runLivePreview() {
+  if (task === 'upscale') return;
   if (!appStatus) return;
   const seq = ++previewSeq;
   try {
@@ -4014,6 +4073,7 @@ function confirmPreflightRun() {
 }
 
 async function submitGeneration(skipWarningConfirm = false) {
+  if (task === 'upscale') return;
   try {
     if (task === 'swap' && (!state.swap.rolePath || !state.swap.vidPath)) return toast('请先上传角色参考图和原动作视频');
     if (task === 'video' && !state.video.prompt.trim()) return toast('请先输入画面与声音描述');
@@ -4047,18 +4107,20 @@ async function submitGeneration(skipWarningConfirm = false) {
 function showRunningTask(t) {
   document.getElementById('taskBanner').classList.remove('hidden');
   document.getElementById('taskSpin').classList.remove('hidden');
-  document.getElementById('btnCancelTask').classList.remove('hidden');
+  document.getElementById('btnCancelTask').classList.toggle('hidden', t.task_type === 'upscale');
+  upscaleForm.busy = true;
+  updateUpscaleControls();
   document.getElementById('btnDismissTask').classList.add('hidden');
   document.getElementById('taskTitle').textContent = t.title || '任务执行中';
   document.getElementById('taskProg').textContent = t.progress_text || '正在启动...';
   ['bCta', 'pCta'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
 }
 
-function startTaskWatch() {
+function startTaskWatch(initial = {}) {
   document.getElementById('termBox').textContent = '';
   document.getElementById('hudPre').textContent = '';
   document.getElementById('hudPre').classList.add('hidden');
-  showRunningTask({ title: '正在启动任务...', progress_text: '' });
+  showRunningTask({ title: '正在启动任务...', progress_text: '', ...initial });
 
   if (sseSource) sseSource.close();
   sseSource = new EventSource('/api/logs/stream');
@@ -4085,8 +4147,13 @@ function startTaskWatch() {
       const st = await apiJson('/api/task');
       document.getElementById('taskTitle').textContent = st.title || '任务执行中';
       document.getElementById('taskProg').textContent = st.progress_text || '';
+      document.getElementById('btnCancelTask').classList.toggle('hidden', st.task_type === 'upscale');
+      if (st.task_type === 'upscale') document.getElementById('upscaleMessage').textContent = st.progress_text || '';
       if (!st.running) {
         clearInterval(taskPollTimer);
+        taskPollTimer = null;
+        upscaleForm.busy = false;
+        updateUpscaleControls();
         if (sseSource) { sseSource.close(); sseSource = null; }
         document.getElementById('taskSpin').classList.add('hidden');
         document.getElementById('btnCancelTask').classList.add('hidden');
@@ -4096,6 +4163,7 @@ function startTaskWatch() {
         if (st.last_error) {
           document.getElementById('taskTitle').textContent = '❌ ' + st.last_error;
           document.getElementById('logPanel').classList.remove('hidden');
+          if (st.task_type === 'upscale') document.getElementById('upscaleMessage').textContent = st.last_error;
           toast(st.last_error);
         } else {
           document.getElementById('taskTitle').textContent = '✅ 任务完成：' + st.title;
@@ -4103,7 +4171,11 @@ function startTaskWatch() {
           if (st.last_result && ['swap', 'video', 'image'].includes(st.last_result.kind)) {
             await loadGallery();
             const found = galleryItems.find(x => x.name === st.last_result.name) || st.last_result;
-            selectGalleryItem(found);
+            if (st.task_type === 'upscale') {
+              upscaleForm.result = found;
+              document.getElementById('upscaleMessage').textContent = '超分完成，已保存到最近作品。';
+              if (task === 'upscale') renderActiveStage();
+            } else selectGalleryItem(found);
           } else {
             await loadStatus();
             if (document.getElementById('modelsModal').classList.contains('open')) renderModelManager();
@@ -4124,6 +4196,133 @@ async function cancelTask() {
   toast('正在停止任务...');
 }
 
+/* ================= RECAVSR VIDEO UPSCALE ================= */
+const upscaleForm = {source:null, result:null, available:false, busy:false, pending:false, valid:false,
+  request:0, options:[], offset:0, loadingSources:false};
+
+function updateUpscaleControls() {
+  document.getElementById('upscaleStart').disabled = !(upscaleForm.available && upscaleForm.valid && !upscaleForm.busy && !upscaleForm.pending);
+}
+
+async function refreshUpscaleStatus() {
+  try {
+    const status = await apiJson('/api/upscale/status');
+    upscaleForm.available = status.available;
+    document.getElementById('upscaleService').textContent = status.message;
+  } catch (err) {
+    upscaleForm.available = false;
+    document.getElementById('upscaleService').textContent = err.message;
+  }
+  updateUpscaleControls();
+}
+
+function renderUpscalePicker() {
+  const picker = document.getElementById('upscalePicker');
+  picker.replaceChildren(new Option('选择视频或换人成片', ''));
+  for (const [index, item] of upscaleForm.options.entries()) {
+    picker.add(new Option(`${item.source.kind === 'swap' ? '换人' : '视频'} · ${item.source.name}`, String(index)));
+  }
+  const selected = upscaleForm.options.findIndex(x => x.source.kind === upscaleForm.source?.kind && x.source.name === upscaleForm.source?.name);
+  picker.value = selected >= 0 ? String(selected) : '';
+  document.getElementById('upscaleMore').classList.toggle('hidden', upscaleForm.offset === null);
+}
+
+async function loadUpscaleSources(reset) {
+  if (upscaleForm.loadingSources || (!reset && upscaleForm.offset === null)) return;
+  upscaleForm.loadingSources = true;
+  try {
+    const list = await apiJson('/api/upscale/sources?offset=' + (reset ? 0 : upscaleForm.offset));
+    upscaleForm.options = reset ? list.items : upscaleForm.options.concat(list.items);
+    upscaleForm.offset = list.next_offset;
+    renderUpscalePicker();
+  } catch (err) {
+    document.getElementById('upscaleMessage').textContent = err.message;
+  } finally { upscaleForm.loadingSources = false; }
+}
+
+function selectUpscaleOption(index) {
+  const item = index !== '' && upscaleForm.options[Number(index)];
+  chooseUpscale(item || null);
+}
+
+function chooseUpscale(item) {
+  upscaleForm.source = item?.source || null;
+  const player = document.getElementById('upscaleSourceVideo');
+  if (item) player.src = item.url;
+  else player.removeAttribute('src');
+  document.getElementById('upscaleSourcePreview').classList.toggle('hidden', !item);
+  document.getElementById('upscaleSourceName').textContent = item?.source.name || '尚未选择视频';
+  previewUpscale();
+}
+
+function handoffUpscale() {
+  const item = activeStageItem;
+  if (!item || item.kind !== 'video') return;
+  setTask('upscale');
+  chooseUpscale({source:{kind:'video', name:item.name}, url:item.url});
+}
+
+function upscalePayload() {
+  return {source:upscaleForm.source, resolution:document.getElementById('upscaleResolution').value};
+}
+
+async function previewUpscale() {
+  const request = ++upscaleForm.request;
+  const label = document.getElementById('upscaleDimensions');
+  upscaleForm.valid = false;
+  updateUpscaleControls();
+  if (!upscaleForm.source) { label.textContent = '请先选择源视频'; return; }
+  label.textContent = '正在读取尺寸...';
+  try {
+    const v = await apiJson('/api/upscale/preview', {method:'POST', body:JSON.stringify(upscalePayload())});
+    if (request !== upscaleForm.request) return;
+    upscaleForm.valid = true;
+    label.textContent = `${v.width}×${v.height} → ${v.target_width}×${v.target_height}`;
+  } catch (err) {
+    if (request === upscaleForm.request) label.textContent = err.message;
+  }
+  updateUpscaleControls();
+}
+
+async function uploadUpscale(input) {
+  const file = input.files[0];
+  if (!file || upscaleForm.pending) return;
+  const extension = /\.[a-z0-9]+$/i.exec(file.name)?.[0] || '';
+  const msg = document.getElementById('upscaleMessage');
+  upscaleForm.pending = true;
+  updateUpscaleControls();
+  msg.textContent = '正在上传视频...';
+  try {
+    const resp = await fetch('/api/upscale/upload?extension=' + encodeURIComponent(extension), {
+      method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.detail || `上传失败 (${resp.status})`);
+    document.getElementById('upscalePicker').value = '';
+    chooseUpscale(data);
+    document.getElementById('upscaleSourceName').textContent = file.name;
+    msg.textContent = '已上传，确认档位后开始超分。';
+  } catch (err) { msg.textContent = err.message; }
+  finally { input.value = ''; upscaleForm.pending = false; updateUpscaleControls(); }
+}
+
+async function submitUpscale() {
+  if (document.getElementById('upscaleStart').disabled) return;
+  const msg = document.getElementById('upscaleMessage');
+  upscaleForm.pending = true;
+  updateUpscaleControls();
+  msg.textContent = '正在提交超分任务...';
+  try {
+    await apiJson('/api/upscale', {method:'POST', body:JSON.stringify(upscalePayload())});
+    startTaskWatch({task_type:'upscale'});
+  } catch (err) {
+    msg.textContent = err.message;
+    // A lost response may still have started a job. Reconnect the watcher, not the POST.
+    const status = await apiJson('/api/task').catch(() => null);
+    if (status?.running && !taskPollTimer) startTaskWatch(status);
+  } finally { upscaleForm.pending = false; updateUpscaleControls(); }
+}
+
 /* ================= STAGE & GALLERY & HANDOFF ================= */
 function selectGalleryItem(item) {
   activeStageItem = item;
@@ -4133,7 +4332,7 @@ function selectGalleryItem(item) {
 }
 
 function renderActiveStage() {
-  const it = activeStageItem;
+  const it = task === 'upscale' ? upscaleForm.result : activeStageItem;
   if (task === 'swap') {
     const has = it && it.kind === 'swap';
     document.getElementById('stSwapEmpty')?.classList.toggle('hidden', has);
@@ -4148,8 +4347,9 @@ function renderActiveStage() {
       document.getElementById('vidSwapOrig').src = it.orig_url || it.url;
       document.getElementById('vidCurtOrig').src = it.orig_url || it.url;
     }
-  } else if (task === 'video') {
+  } else if (task === 'video' || task === 'upscale') {
     const has = it && it.kind === 'video';
+    document.getElementById('stVidUpscale')?.classList.toggle('hidden', !(has && task === 'video'));
     document.getElementById('stVidEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stVidMedia')?.classList.toggle('hidden', !has);
     document.getElementById('stVidDl')?.classList.toggle('hidden', !has);
@@ -4185,7 +4385,7 @@ function renderGallery() {
     <div class="gal-card ${activeStageItem?.name === g.name ? 'active' : ''}" onclick="selectGalleryItem(galleryItems[${i}])">
       <div class="gal-th">
         ${g.kind === 'image' ? `<img src="${esc(g.url)}" loading="lazy" />` : `<video src="${esc(g.url)}" muted preload="metadata"></video>`}
-        <span class="gal-t">${tagMap[g.kind] || g.kind}</span>
+        <span class="gal-t">${g.meta?.operation === 'upscale' ? '超分' : (tagMap[g.kind] || g.kind)}</span>
         <button class="gal-x" title="删除作品" onclick="event.stopPropagation();deleteGallery('${esc(g.kind)}','${esc(g.name)}')">×</button>
       </div>
       <div class="gal-n mono" title="${esc(g.name)}">${esc(g.name)}</div>
@@ -4197,6 +4397,7 @@ async function deleteGallery(kind, name) {
   try {
     await apiJson('/api/gallery/delete', { method: 'POST', body: JSON.stringify({ kind, name }) });
     if (activeStageItem?.name === name) activeStageItem = null;
+    if (upscaleForm.result?.name === name) upscaleForm.result = null;
     await loadGallery();
     renderActiveStage();
     toast('已删除');
@@ -4391,7 +4592,7 @@ function renderModelManager() {
 
   // Resolve exact catalog IDs for current precision & playstyles
   const catById = Object.fromEntries((m.catalog || []).map(c => [c.id, c]));
-  const coreIds = ['qwen3vl_int8', 'video_vae_fp16', 'video_vae_int8', 'audio_vae_fp32', 'image_vae_2d'];
+  const coreIds = ['qwen3vl_int8', 'video_vae_int8', 'audio_vae_fp32', 'image_vae_2d'];
   const pkgDefs = [
     {
       id: 'swap', title: '视频换人 & 多参',

@@ -51,9 +51,11 @@ ROOT_DIR = STUDIO_DIR.parent
 BIN_DIR = ROOT_DIR / "bin"
 TELA_EXE = BIN_DIR / ("tela.exe" if os.name == "nt" else "tela")
 OUTPUT_DIR = ROOT_DIR / "outputs"
-CONFIG_FILE = ROOT_DIR / "studio_config.json"
-RECIPES_FILE = ROOT_DIR / "studio_recipes.json"
+STATE_DIR = Path(os.environ.get("TELA_STUDIO_STATE_DIR") or ROOT_DIR)
+CONFIG_FILE = STATE_DIR / "studio_config.json"
+RECIPES_FILE = STATE_DIR / "studio_recipes.json"
 
+STATE_DIR.mkdir(parents=True, exist_ok=True)
 BIN_DIR.mkdir(parents=True, exist_ok=True)
 for sub in ("images", "videos", "swaps", "uploads", "cache"):
     (OUTPUT_DIR / sub).mkdir(parents=True, exist_ok=True)
@@ -1072,8 +1074,10 @@ class TaskManager:
         return ""
 
     def cancel(self) -> None:
-        self.cancel_flag = True
         with self.lock:
+            if self.running and self.task_type == 'upscale':
+                raise HTTPException(409, 'ReCaVSR 任务不支持在 Studio 中停止')
+            self.cancel_flag = True
             if self.proc and self.proc.poll() is None:
                 try:
                     self.proc.terminate()
@@ -1081,9 +1085,25 @@ class TaskManager:
                     pass
 
 
+from contextlib import asynccontextmanager
+from studio.upscale import PublicOutputs, input_routes
+from studio.upscale_jobs import UpscaleJobs
+
 TASKS = TaskManager()
-app = FastAPI(title="Tela Studio", version=STUDIO_VERSION)
-app.mount("/outputs", StaticFiles(directory=str(OUTPUT_DIR)), name="outputs")
+UPSCALE = UpscaleJobs(TASKS, OUTPUT_DIR, STATE_DIR)
+
+@asynccontextmanager
+async def studio_lifespan(_app):
+    try:
+        UPSCALE.resume()
+    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        TASKS.log(f'恢复视频超分失败：{exc}')
+    yield
+
+app = FastAPI(title="Tela Studio", version=STUDIO_VERSION, lifespan=studio_lifespan)
+app.include_router(input_routes(OUTPUT_DIR))
+app.include_router(UPSCALE.router)
+app.mount("/outputs", PublicOutputs(directory=str(OUTPUT_DIR)), name="outputs")
 app.mount("/static", StaticFiles(directory=str(STUDIO_DIR / "static")), name="static")
 
 
