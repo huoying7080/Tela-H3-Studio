@@ -13,7 +13,7 @@ from typing import Any
 # Core base stack (5 files, ~35.9 GB) is always required because tela Codecs validates
 # text_encoder + video_vae_enc + video_vae_dec + audio_vae on startup.
 MODEL_CATALOG: list[dict[str, Any]] = [
-    # ---------- CORE BASE STACK (5 Mandatory Files) ----------
+    # ---------- CORE BASE STACK AND OPTIONAL ENCODER OVERRIDE ----------
     {
         "id": "qwen3vl_int8",
         "name": "Qwen3-VL 32B 多模态文本编码器 (INT8)",
@@ -37,8 +37,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "alt_filenames": [],
         "size_gb": 4.8,
         "group": "core",
-        "badge": "必装核心",
-        "desc": "用于参考图与引导视频编码（生图与视频均必需）。",
+        "badge": "可选",
+        "desc": "独立 FP16 编码器；Tela 0.4.10 可直接使用下方 INT8 ConvRot 权重自带的编码器。",
         "ms_repo": "Comfy-Org/MiniMax-H3",
         "ms_path": "vae/minimax_h3_video_vae_fp16.safetensors",
         "hf_repo": "Comfy-Org/MiniMax-H3",
@@ -632,7 +632,6 @@ def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 
 
     ids: list[str] = [
         "qwen3vl_int8",
-        "video_vae_fp16",
         "video_vae_int8",
         "audio_vae_fp32",
         "image_vae_2d",
@@ -844,7 +843,8 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
 
     cat_map = {c["id"]: c["installed"] for c in result["catalog"]}
     qwen_ok = len(result["available_text_encoders"]) > 0
-    vid_vae_ok = cat_map.get("video_vae_fp16", False) and cat_map.get("video_vae_int8", False)
+    # Tela 0.4.10 falls back to the official INT8 ConvRot VAE for encoding when FP16 is absent.
+    vid_vae_ok = cat_map.get("video_vae_int8", False)
     audio_vae_ok = cat_map.get("audio_vae_fp32", False)
     core_ready = qwen_ok and vid_vae_ok and audio_vae_ok
 

@@ -28,6 +28,7 @@ TOP_LEVEL_FILES = (
 
 DOC_FILES = (
     "docs/I18N.md",
+    "docs/recavsr-upscale.md",
     "docs/screenshots/tela-studio-main.png",
 )
 
@@ -41,6 +42,10 @@ REQUIRED_IN_ZIP = (
     "studio/app.py",
     "studio/i18n.py",
     "studio/model_registry.py",
+    "studio/recavsr_client.py",
+    "studio/upscale.py",
+    "studio/upscale_jobs.py",
+    "docs/recavsr-upscale.md",
     "studio/bootstrap.ps1",
     "studio/static/index.html",
     "studio/static/i18n.js",

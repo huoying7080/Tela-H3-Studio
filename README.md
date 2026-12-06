@@ -15,14 +15,24 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 
 ## Language Support / 多语言支持
 
-**English and Simplified Chinese** are built into both **Beginner** and **Pro** workspaces across **Character Swap, Video Generation, and High-Resolution Images**.
+**English and Simplified Chinese** are available in **Beginner** and **Pro** workspaces, including **Character Swap, Video Generation, High-Resolution Images, and Video Upscale**.
 
 - Click **中文** or **English** in the top bar to switch instantly without restarting.
 - Your preference is stored in the browser (`tela.ui.language`) and restored automatically on future visits.
 - Switching languages affects presentation only — model identifiers, user prompts, CLI flags, and generation payloads stay 100% identical.
 - See the [localization guide](./docs/I18N.md) for the i18n architecture, `tools/audit_i18n.py` maintenance workflow, and adding new languages.
 
-## What's New in v0.3.4
+## New in this fork: ReCaVSR video upscaling
+
+The fork's `main` branch adds **Upscale** alongside Image while retaining the upstream v0.3.4 bilingual UI and multi-GPU controls. Use **Code → Download ZIP** on this fork (or clone it); the upstream v0.3.4 release ZIP does not include this feature.
+
+1. Open **Upscale**, then upload a clip or select a saved video or character swap. You can also click **Send to Video Upscale** next to **Download Video** on the video stage to preselect the current result.
+2. Choose **1080P**, **2K (QHD)**, or **4K (UHD)**. Studio displays the actual output size before submission: the source is fitted inside 1920×1080, 2560×1440, or 3840×2160, with the bounds transposed for portrait.
+3. Click **Start Upscale**. Settings stay on the left and the video stage and Recent Works are on the right; narrow screens stack these panels. The new MP4 can be played or downloaded without overwriting the source.
+
+**Setup:** Use an existing ComfyUI instance with ReCaVSR and its INT8 model, FFmpeg/FFprobe on Studio's PATH, a shared dedicated input directory, and the `RECAVSR_BASE_URL` and `RECAVSR_INPUT_DIR` settings. ReCaVSR runs on ComfyUI's GPU, not the Tela GPU selected in Studio. Uploads default to 1 GiB per clip, and remote jobs cannot be cancelled from Studio. See the [ReCaVSR setup guide](./docs/recavsr-upscale.md) for configuration, limits, and tests.
+
+## What's New in Upstream v0.3.4
 
 - **Bilingual UI (Chinese / English)** ([PR #2](https://github.com/panxxpan/Tela-H3-Studio/pull/2)): Instant top-bar language switching, localized native folder dialogs, bilingual startup console, automated JS/Python i18n tests, and `tools/audit_i18n.py`.
 - **Multi-GPU Selection (`--device`)** ([Issue #1](https://github.com/panxxpan/Tela-H3-Studio/issues/1)): Detects all CUDA-visible NVIDIA GPUs (respecting and displaying `CUDA_VISIBLE_DEVICES`), lets you pick the active GPU in **Models** or **Settings**, persists `gpu_device` in `studio_config.json`, forwards `--device N` to `tela doctor`, `render`, and `quantize`, and recalculates recommended precision (`NVFP4` / `INT4` / `INT8`), L0 hardware gates, and VRAM safety lines for the chosen GPU.
@@ -35,11 +45,11 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 - **Disk Space**: 50 GB+ free space for models (existing ComfyUI models can be reused via zero-space H3-only hardlinks in **Models**).
 - **System Memory**: On machines with 32 GB RAM or less, set a 45–65 GB Windows page file on SSD. Tela Studio reads real available commit memory and VRAM for live OOM protection.
 - **Python**: Python 3.9+ (portable Python 3.12 is downloaded automatically on first launch if missing).
-- **Tela Engine**: Download `tela-windows-x86_64.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) and extract it. Built for **tela v0.4.7+**.
+- **Tela Engine**: Download `tela-windows-x86_64.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) and extract it. Use **tela v0.4.10+** for this fork's INT8 ConvRot-only VAE setup. With older Tela builds that require a separate FP16 video encoder, install it explicitly.
 
 ## Installation
 
-1. Download `Tela-H3-Studio-v0.3.4.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
+1. To get video upscaling, download the [fork's `main` source ZIP](https://github.com/huoying7080/Tela-H3-Studio/archive/refs/heads/main.zip) and extract it. The [upstream Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) are available if you want the original build without this fork's changes.
 2. Copy `studio/` and `启动Tela创作中台.bat` into your extracted `tela` folder alongside `bin`:
 
    ```text

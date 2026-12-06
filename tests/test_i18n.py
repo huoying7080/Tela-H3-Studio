@@ -21,10 +21,12 @@ class LocalizationTests(unittest.TestCase):
 
     def test_all_backend_message_phrases_have_english_entries(self):
         en = json.loads((ROOT / 'studio/static/locales/en.json').read_text(encoding='utf-8'))
-        for filename in ('app.py', 'model_registry.py'):
+        for filename in ('app.py', 'model_registry.py', 'upscale.py', 'recavsr_client.py', 'upscale_jobs.py'):
             tree = ast.parse((ROOT / 'studio' / filename).read_text(encoding='utf-8'))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    if node.value.strip() in en:
+                        continue
                     for phrase in re.findall(r'[\u3400-\u9fff]+', node.value):
                         self.assertIn(phrase, en, f'{filename}:{node.lineno}: {phrase}')
 

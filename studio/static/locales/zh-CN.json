@@ -1557,6 +1557,7 @@
   "tab.swap": "视频换人",
   "tab.video": "视频生成",
   "tab.image": "超清生图",
+  "tab.upscale": "视频超分",
   "action.close": "关闭",
   "console.started": "已启动",
   "console.keep_open": "请保持此后台窗口开启，关闭浏览器即可退出",

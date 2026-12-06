@@ -15,14 +15,24 @@ Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三�
 
 ## 多语言支持 / Language Support
 
-Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文，覆盖**视频换人、视频生成和超清生图**。
+Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文，覆盖**视频换人、视频生成、超清生图和视频超分**。
 
 - 在顶部点击 **中文** 或 **English** 即可即时切换，无需重启，默认简体中文。
 - 语言偏好保存在当前浏览器（`tela.ui.language`）中，下次打开同一工作台地址时自动恢复。
 - 语言切换仅影响界面显示，模型标识、用户提示词、CLI 参数和推理载荷保持完全一致。
 - 了解本地化架构、上游更新后的翻译审计流程及添加新语言的方法，请参阅[本地化文档](./docs/I18N.md)。
 
-## v0.3.4 更新亮点
+## 本 fork 新增：ReCaVSR 视频超分
+
+本 fork 的 `main` 保留上游 v0.3.4 的双语界面和多显卡选择，在「超清生图」旁新增「视频超分」。请从本 fork 点击 **Code → Download ZIP** 或克隆源码；上游 v0.3.4 的发布 ZIP 不包含这项功能。
+
+1. 打开「视频超分」，上传视频，或选择已有的视频／换人成片。也可以在视频成片舞台点「下载视频」旁的「送去视频超分」，预选当前成片。
+2. 选择 **1080P、2K（QHD）或 4K（UHD）**。提交前会显示实际输出尺寸：按原画幅适配 1920×1080、2560×1440 或 3840×2160，竖屏交换宽高上限。
+3. 点击「开始超分」。桌面左边是参数，右边是视频成片舞台和最近作品；窄屏自动改为上下排列。超分结果是新的 MP4，可播放、下载，不覆盖原片。
+
+**启用条件：**现有 ComfyUI 服务已安装 ReCaVSR 和对应 INT8 模型，Studio 的 PATH 可找到 FFmpeg/FFprobe，并通过 `RECAVSR_BASE_URL` 和 `RECAVSR_INPUT_DIR` 配置服务和共享专用输入目录。超分实际用哪张显卡由 ComfyUI 决定，不跟随 Studio 的 Tela 显卡选择。单个上传默认上限 1 GiB，Studio 不提供远端任务取消。配置、限制和测试方法详见 [ReCaVSR 接入说明](./docs/recavsr-upscale.md)。
+
+## 上游 v0.3.4 更新亮点
 
 - **中英文双语界面**（[PR #2](https://github.com/panxxpan/Tela-H3-Studio/pull/2)）：顶部一键切换简体中文 / English，覆盖全工作区、原生文件夹弹窗与双语启动控制台，并内置 JS/Python 自动化测试与 `tools/audit_i18n.py` 词典审计工具。
 - **多显卡选择与 `--device` 支持**（[Issue #1](https://github.com/panxxpan/Tela-H3-Studio/issues/1)）：自动枚举所有 CUDA 可见 NVIDIA 显卡（兼容并显示 `CUDA_VISIBLE_DEVICES`），在「模型管家」和「全局设置」中自由切换运行显卡并保存到 `studio_config.json`，自动向 `tela doctor`、`render`、`quantize` 传入 `--device N`，并基于所选显卡重新计算推荐精度（如 50 系 `NVFP4` vs 40 系 `INT4`）、L0 硬件门禁和显存安全线。
@@ -35,11 +45,11 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
 - **磁盘空间**：预留 50GB 以上空间放模型。电脑里已有 ComfyUI 模型的，可在「模型管家」中零空间安全复用（仅硬链接 MiniMax-H3 文件，不污染其他模型）。
 - **系统内存**：物理内存不超过 32GB 的电脑，建议把 Windows 虚拟内存设为 45GB–65GB（放在固态硬盘上），界面会自动读取本机真实可用提交内存给出防爆提醒。
 - **Python**：Python 3.9 以上。没装也没关系，首次启动会自动下载免安装版 Python 3.12。
-- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64.zip` 并解压。本项目面向 **tela v0.4.7+** 开发。
+- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64.zip` 并解压。若仅使用 INT8 ConvRot 视频 VAE，请使用 **tela v0.4.10+**；需要独立 FP16 视频编码器的旧版 Tela 请另行安装该权重。
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) 下载 `Tela-H3-Studio-v0.3.4.zip`（或点 Code → Download ZIP）并解压。
+1. 如需视频超分，下载[本 fork 的 `main` 源码 ZIP](https://github.com/huoying7080/Tela-H3-Studio/archive/refs/heads/main.zip) 并解压。如需未包含本 fork 改动的原版，可前往[上游 Releases](https://github.com/panxxpan/Tela-H3-Studio/releases)。
 2. 把 `studio/` 文件夹和 `启动Tela创作中台.bat` 放进 `tela` 解压目录，与 `bin` 同级：
 
    ```text
